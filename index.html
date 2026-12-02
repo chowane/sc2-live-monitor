@@ -525,11 +525,14 @@ function renderMinimap(d) {
   ctx.fillRect(0, 0, SIZE, SIZE);
 
   const playRect = d.play_rect ?? [0, 0, 160, 160];
-  const [prX, prY, prW, prH] = playRect;
+  // play_rect = [x_min, y_min, x_max, y_max] in SC2 game coords
+  const [prX, prY, prX2, prY2] = playRect;
+  const prW = prX2 - prX || 160;
+  const prH = prY2 - prY || 160;
 
   function toCanvas(wx, wy) {
-    const nx = (wx - prX) / (prW || 160);
-    const ny = 1 - (wy - prY) / (prH || 160);
+    const nx = (wx - prX) / prW;
+    const ny = 1 - (wy - prY) / prH;
     return [nx * SIZE, ny * SIZE];
   }
 

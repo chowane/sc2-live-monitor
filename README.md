@@ -5,41 +5,59 @@ GitHub Pages 주소: **https://chowane.github.io/sc2-live-monitor/**
 
 ---
 
-## 연결 방법
+## 오너가 할 일 (순서대로)
 
-### 1. PC에서 tailscale serve 실행
+### 1단계 — Flask 서버 재시작 (CORS 적용)
 
-Flask 서버(포트 8580)를 Tailscale tailnet에 HTTPS로 노출합니다.
+app.py에 추가된 CORS 설정을 적용하려면 서버를 재시작해야 합니다.
+
+**방법 A — start_silent.vbs (권장, 콘솔 창 없음)**
+```
+D:\AI_SC_Monitor\start_silent.vbs 더블클릭
+```
+
+**방법 B — stop.bat → start.bat**
+```
+D:\AI_SC_Monitor\stop.bat    ← 실행 중인 서버 종료
+D:\AI_SC_Monitor\start.bat   ← 재시작
+```
+
+**방법 C — 직접 종료 후 재실행**
+1. 작업 관리자에서 `pythonw.exe` (또는 `python.exe`) 종료
+2. `start_silent.vbs` 또는 `start.bat` 실행
+
+### 2단계 — tailscale serve 실행
+
+Flask 서버(포트 8580)를 Tailscale tailnet에 HTTPS로 노출합니다.  
+휴대폰 브라우저는 `https://` 주소가 필요합니다.
 
 ```
 tailscale serve --bg 8580
 ```
 
-- `--bg`: 백그라운드 실행(프롬프트 반환)
+- `--bg`: 백그라운드 실행 (프롬프트 즉시 반환)
 - 접속 주소 확인: `tailscale serve status`
   - 출력 예: `https://pnxdom.tail1234a.ts.net`
 
 **서비스를 끄려면:**
 ```
-tailscale serve --bg --set-path / off
-```
-또는 모든 serve 설정 초기화:
-```
 tailscale serve reset
 ```
+(모든 serve 설정을 초기화합니다)
 
-### 2. 휴대폰 설정
+### 3단계 — 휴대폰 Tailscale 설정
 
 1. **Tailscale 앱** 설치 (Android/iOS)
 2. PC와 같은 Tailscale 계정으로 로그인
-3. Tailscale을 연결 상태로 유지
+3. 연결 상태 유지 (VPN 아이콘 활성화)
 
-### 3. 웹사이트에서 주소 입력
+### 4단계 — 사이트에서 API 주소 입력
 
-1. https://chowane.github.io/sc2-live-monitor/ 접속
-2. **설정** 버튼 클릭
-3. API 베이스 URL에 `tailscale serve status`에서 확인한 주소 입력  
-   예: `https://pnxdom.tail1234a.ts.net`
+1. 휴대폰에서 **https://chowane.github.io/sc2-live-monitor/** 접속
+2. 우상단 **설정** 버튼 클릭
+3. API 베이스 URL에 2단계에서 확인한 주소 입력:
+   - 형태: `https://pnxdom.tail1234a.ts.net`
+   - 끝에 슬래시 없이, http가 아닌 **https**
 4. 저장
 
 ---
@@ -48,23 +66,34 @@ tailscale serve reset
 
 | 증상 | 원인 | 해결 |
 |---|---|---|
-| "연결 실패" 표시 | tailscale serve 미실행 또는 Tailscale 앱 비활성 | PC에서 `tailscale serve --bg 8580` 실행, 폰에서 Tailscale ON |
-| 화면은 뜨지만 데이터 없음 | Flask 서버(app.py) 미실행 | PC에서 `python D:\AI_SC_Monitor\app.py` 실행 |
-| CORS 오류 (브라우저 콘솔) | app.py CORS 설정 반영 안 됨 | app.py 재시작 필요 (오너 승인 필요) |
-| 미니맵 비어있음 | SC2 게임이 실행 중이 아님 | 정상 — 게임 시작 시 자동 표시 |
+| "연결 실패" 표시 | tailscale serve 미실행 또는 Tailscale 앱 비활성 | 2단계·3단계 확인 |
+| 화면은 뜨지만 데이터가 모두 — | CORS 미적용 (Flask 미재시작) | 1단계 실행 |
+| 미니맵 비어있음 | SC2 게임이 꺼짐 | 정상 — 게임 시작 시 자동 표시 |
+| "게임 대기 중" 표시 | SC2 꺼짐 or 로딩 중 | 정상 |
 
 ---
 
 ## 보안 메모
 
-- 이 저장소에는 게임 데이터·로그·API 키·내부 IP가 없습니다.
-- tailscale serve는 Tailscale tailnet 전용(공개 인터넷 노출 없음)
+- 이 저장소에는 게임 데이터·로그·API 키·내부 IP가 없습니다
+- tailscale serve는 Tailscale tailnet 전용 (공개 인터넷 노출 없음)
 - CORS는 `https://chowane.github.io` origin의 GET 요청만 허용
+- POST 쓰기 엔드포인트(/api/tvz/apply_fix)에는 CORS 없음
 
 ---
 
 ## app.py 변경 내역
 
-- `backup_app_20261203.py` — 수정 전 원본 백업
-- 추가 내용: `add_cors_headers` 함수 (GET 전용, `https://chowane.github.io` origin)
-- **서버 재시작 필요**: app.py 변경이 적용되려면 Flask 서버를 재시작해야 합니다
+| 파일 | 설명 |
+|---|---|
+| `backup_app_20261203.py` | 1차 수정 전 원본 백업 |
+| `backup_app_20261203_084445.py` | 2차 수정 전 백업 (PNA 헤더 추가 전) |
+
+**추가된 내용:**
+- `ALLOWED_ORIGIN = "https://chowane.github.io"`
+- `add_cors_headers` after_request 함수
+  - GET/OPTIONS/HEAD + 올바른 Origin에만 CORS 헤더 부여
+  - `Access-Control-Request-Private-Network: true` 요청에 `Access-Control-Allow-Private-Network: true` 응답 (tailnet 주소 접근 허용)
+  - POST 엔드포인트에는 CORS 없음
+
+**서버 재시작 필요**: 위 변경이 적용되려면 Flask 서버를 재시작해야 합니다 (1단계).
