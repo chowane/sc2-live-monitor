@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>SC2 AI 모니터</title>
+<style>
+:root {
+  --bg: #0d1117;
+  --bg2: #161b22;
+  --bg3: #1c2128;
+  --border: #30363d;
+  --text: #e6edf3;
+  --text2: #8b949e;
+  --win: #3fb950;
+  --loss: #f85149;
+  --win-bg: rgba(63,185,80,0.12);
+  --loss-bg: rgba(248,81,73,0.12);
+  --accent: #58a6ff;
+  --yellow: #d29922;
+  --purple: #bc8cff;
+  --cyan: #39d353;
+  --orange: #e3b341;
+  --radius: 10px;
+  --gap: 10px;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; font-size: 14px; min-height: 100vh; }
+a { color: var(--accent); }
+
+/* Layout */
+#app { max-width: 640px; margin: 0 auto; padding: 8px; }
+
+/* Status bar */
+#status-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: var(--gap); flex-wrap: wrap; }
+#status-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--text2); flex-shrink: 0; }
+#status-dot.ok { background: var(--win); }
+#status-dot.err { background: var(--loss); }
+#status-dot.wait { background: var(--yellow); animation: pulse 1.5s ease-in-out infinite; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+#status-text { flex: 1; font-size: 12px; color: var(--text2); }
+#status-time { font-size: 11px; color: var(--text2); }
+#config-btn { background: none; border: 1px solid var(--border); color: var(--text2); border-radius: 6px; padding: 2px 8px; font-size: 11px; cursor: pointer; }
+#config-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+/* Config modal */
+#config-modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 100; align-items: center; justify-content: center; padding: 16px; }
+#config-modal.open { display: flex; }
+#config-box { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; width: 100%; max-width: 440px; }
+#config-box h2 { font-size: 16px; margin-bottom: 12px; }
+#config-box label { display: block; font-size: 12px; color: var(--text2); margin-bottom: 4px; margin-top: 12px; }
+#config-box input { width: 100%; background: var(--bg3); border: 1px solid var(--border); border-radius: 6px; color: var(--text); padding: 8px 10px; font-size: 13px; }
+#config-box input:focus { outline: none; border-color: var(--accent); }
+.config-hint { font-size: 11px; color: var(--text2); margin-top: 6px; line-height: 1.5; }
+.config-hint code { background: var(--bg3); padding: 1px 4px; border-radius: 3px; font-family: monospace; font-size: 10px; }
+.btn-row { display: flex; gap: 8px; margin-top: 16px; justify-content: flex-end; }
+.btn { background: var(--accent); color: #000; border: none; border-radius: 6px; padding: 8px 16px; font-size: 13px; cursor: pointer; font-weight: 600; }
+.btn.sec { background: var(--bg3); color: var(--text); border: 1px solid var(--border); }
+.btn:hover { opacity: 0.85; }
+#no-url-banner { background: var(--bg2); border: 1px solid var(--yellow); border-radius: var(--radius); padding: 16px; text-align: center; margin-bottom: var(--gap); }
+#no-url-banner h3 { color: var(--yellow); margin-bottom: 8px; }
+#no-url-banner p { font-size: 12px; color: var(--text2); line-height: 1.6; }
+#no-url-banner code { background: var(--bg3); padding: 2px 6px; border-radius: 3px; font-family: monospace; font-size: 11px; }
+
+/* Sections */
+.section { margin-bottom: var(--gap); }
+.section-title { font-size: 11px; font-weight: 600; color: var(--text2); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 6px; padding: 0 2px; }
+
+/* Cards grid */
+.cards { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); }
+.cards.three { grid-template-columns: 1fr 1fr 1fr; }
+.card { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; }
+.card-label { font-size: 11px; color: var(--text2); margin-bottom: 4px; }
+.card-value { font-size: 22px; font-weight: 700; line-height: 1; }
+.card-sub { font-size: 11px; color: var(--text2); margin-top: 4px; }
+.win-color { color: var(--win); }
+.loss-color { color: var(--loss); }
+.neutral-color { color: var(--text); }
+
+/* Matchup cards */
+.matchup-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: var(--gap); }
+.matchup-card { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; text-align: center; }
+.matchup-label { font-size: 12px; color: var(--text2); margin-bottom: 6px; font-weight: 600; }
+.matchup-wr { font-size: 20px; font-weight: 700; margin-bottom: 2px; }
+.matchup-rec { font-size: 11px; color: var(--text2); }
+
+/* Live section */
+#live-section { background: var(--bg2); border: 1px solid var(--accent); border-radius: var(--radius); padding: 12px; margin-bottom: var(--gap); }
+#live-section.inactive { border-color: var(--border); }
+.live-header { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.live-badge { background: var(--loss); color: #fff; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; animation: pulse 1.5s infinite; }
+.live-badge.off { background: var(--border); animation: none; }
+.live-time { font-size: 24px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
+.live-supply { font-size: 13px; color: var(--text2); margin-left: auto; }
+
+/* Bars */
+.bar-row { margin-bottom: 6px; }
+.bar-label { display: flex; justify-content: space-between; font-size: 11px; color: var(--text2); margin-bottom: 3px; }
+.bar-track { background: var(--bg3); border-radius: 4px; height: 8px; overflow: hidden; }
+.bar-fill { height: 100%; border-radius: 4px; transition: width 0.4s; }
+.bar-fill.army { background: var(--accent); }
+.bar-fill.scv { background: var(--yellow); }
+
+/* Minimap */
+#minimap-wrap { position: relative; margin: 10px 0; }
+#minimap-canvas { display: block; border: 1px solid var(--border); border-radius: 6px; background: #0a1a0a; width: 100%; image-rendering: pixelated; }
+#minimap-status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--text2); font-size: 12px; pointer-events: none; }
+
+/* Stats grid */
+.stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0; }
+.stat-item { background: var(--bg3); border-radius: 6px; padding: 8px 10px; }
+.stat-k { font-size: 10px; color: var(--text2); }
+.stat-v { font-size: 15px; font-weight: 600; }
+
+/* Commands log */
+#commands-log { background: var(--bg3); border-radius: 6px; padding: 8px; font-family: monospace; font-size: 11px; max-height: 120px; overflow-y: auto; color: var(--text2); line-height: 1.6; margin-top: 8px; }
+#commands-log .log-line { word-break: break-all; }
+#commands-log .log-line:nth-child(odd) { color: var(--text); }
+
+/* Chart canvas */
+.chart-wrap { background: var(--bg3); border-radius: 6px; padding: 8px; margin: 8px 0; }
+.chart-title { font-size: 11px; color: var(--text2); margin-bottom: 6px; }
+canvas.chart { width: 100%; border-radius: 4px; }
+
+/* History list */
+#history-list { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.hist-item { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--border); font-size: 12px; }
+.hist-item:last-child { border-bottom: none; }
+.hist-result { font-weight: 700; min-width: 32px; }
+.hist-result.V { color: var(--win); }
+.hist-result.D { color: var(--loss); }
+.hist-result.T { color: var(--yellow); }
+.hist-race { background: var(--bg3); border-radius: 4px; padding: 1px 6px; font-size: 11px; color: var(--text2); min-width: 34px; text-align: center; }
+.hist-dur { color: var(--text2); flex: 1; }
+.hist-ratio { font-size: 11px; min-width: 70px; text-align: right; }
+.hist-ratio.pos { color: var(--win); }
+.hist-ratio.neg { color: var(--loss); }
+
+/* Error state */
+.error-banner { background: var(--bg2); border: 1px solid var(--loss); border-radius: var(--radius); padding: 12px; text-align: center; color: var(--text2); font-size: 12px; }
+
+@media (max-width: 360px) {
+  .cards { grid-template-columns: 1fr 1fr; }
+  .card-value { font-size: 18px; }
+}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- Config Modal -->
+  <div id="config-modal">
+    <div id="config-box">
+      <h2>⚙️ API 서버 연결 설정</h2>
+      <label>API 베이스 URL</label>
+      <input id="url-input" type="url" placeholder="https://pnxdom.tailXXXXX.ts.net">
+      <p class="config-hint">
+        PC에서 tailscale serve를 실행한 뒤 tailnet 주소를 입력하세요.<br>
+        예: <code>https://pnxdom.tailXXXXX.ts.net</code><br>
+        휴대폰에 Tailscale 앱이 설치·로그인돼 있어야 합니다.
+      </p>
+      <label>자동 갱신 간격 (초)</label>
+      <input id="interval-input" type="number" min="1" max="30" value="2" placeholder="2">
+      <div class="btn-row">
+        <button class="btn sec" onclick="closeConfig()">취소</button>
+        <button class="btn" onclick="saveConfig()">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Status bar -->
+  <div id="status-bar">
+    <div id="status-dot" class="wait"></div>
+    <span id="status-text">연결 중...</span>
+    <span id="status-time"></span>
+    <button id="config-btn" onclick="openConfig()">설정</button>
+  </div>
+
+  <!-- No URL banner -->
+  <div id="no-url-banner" style="display:none">
+    <h3>🔗 서버 주소를 설정해주세요</h3>
+    <p>
+      PC의 Flask 서버(포트 8580)에 연결하려면<br>
+      <strong>설정</strong> 버튼을 눌러 tailscale serve 주소를 입력하세요.<br><br>
+      PC에서 먼저 실행:<br>
+      <code>tailscale serve --bg 8580</code><br><br>
+      휴대폰에 <strong>Tailscale 앱</strong>이 필요합니다.
+    </p>
+  </div>
+
+  <!-- Summary -->
+  <div class="section" id="summary-section">
+    <div class="section-title">전적 요약</div>
+    <div class="cards" style="margin-bottom:var(--gap)">
+      <div class="card">
+        <div class="card-label">전체 승률</div>
+        <div class="card-value" id="overall-wr">—</div>
+        <div class="card-sub" id="overall-rec">승/패</div>
+      </div>
+      <div class="card">
+        <div class="card-label">최근 20경기</div>
+        <div class="card-value" id="recent-wr">—</div>
+        <div class="card-sub" id="recent-rec">—</div>
+      </div>
+    </div>
+    <div class="matchup-row">
+      <div class="matchup-card">
+        <div class="matchup-label">TvT</div>
+        <div class="matchup-wr" id="tvt-wr">—</div>
+        <div class="matchup-rec" id="tvt-rec">—</div>
+      </div>
+      <div class="matchup-card">
+        <div class="matchup-label">TvP</div>
+        <div class="matchup-wr" id="tvp-wr">—</div>
+        <div class="matchup-rec" id="tvp-rec">—</div>
+      </div>
+      <div class="matchup-card">
+        <div class="matchup-label">TvZ</div>
+        <div class="matchup-wr" id="tvz-wr">—</div>
+        <div class="matchup-rec" id="tvz-rec">—</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live section -->
+  <div id="live-section" class="inactive">
+    <div class="live-header">
+      <span class="live-badge off" id="live-badge">LIVE</span>
+      <span class="live-time" id="live-time">--:--</span>
+      <span class="live-supply" id="live-supply">공급: —</span>
+    </div>
+
+    <div id="live-idle" style="color:var(--text2);font-size:12px;text-align:center;padding:16px 0;">
+      게임 대기 중
+    </div>
+
+    <div id="live-data" style="display:none">
+      <!-- Army/SCV bars -->
+      <div class="section-title" style="margin-top:4px">병력·SCV 구성</div>
+      <div id="army-bars"></div>
+      <div id="scv-bars"></div>
+
+      <!-- Resources -->
+      <div class="stats-grid">
+        <div class="stat-item">
+          <div class="stat-k">미네랄</div>
+          <div class="stat-v" id="res-min">—</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-k">가스</div>
+          <div class="stat-v" id="res-gas">—</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-k">처치/손실</div>
+          <div class="stat-v" id="res-trade">—</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-k">총 소모</div>
+          <div class="stat-v" id="res-spent">—</div>
+        </div>
+      </div>
+
+      <!-- Exchange chart -->
+      <div class="chart-wrap">
+        <div class="chart-title">전투교환비 추이 (최근 경기)</div>
+        <canvas id="exchange-chart" class="chart" height="90"></canvas>
+      </div>
+
+      <!-- Minimap -->
+      <div class="section-title">미니맵</div>
+      <div id="minimap-wrap">
+        <canvas id="minimap-canvas"></canvas>
+        <div id="minimap-status">데이터 없음</div>
+      </div>
+
+      <!-- AI Commands -->
+      <div class="section-title" style="margin-top:8px">AI 명령 로그</div>
+      <div id="commands-log"><span style="color:var(--text2)">로딩 중...</span></div>
+    </div>
+  </div>
+
+  <!-- Winrate trend -->
+  <div class="section">
+    <div class="section-title">승률 추이 (최근 30일)</div>
+    <div class="chart-wrap">
+      <canvas id="trend-chart" class="chart" height="90"></canvas>
+    </div>
+  </div>
+
+  <!-- History -->
+  <div class="section">
+    <div class="section-title">경기 히스토리</div>
+    <div id="history-list"><div class="hist-item" style="color:var(--text2)">로딩 중...</div></div>
+  </div>
+
+</div><!-- /app -->
+
+<script>
+// ── Config ──────────────────────────────────────────────────────────────────
+let BASE_URL = '';
+let INTERVAL = 2000;
+
+function loadConfig() {
+  try {
+    BASE_URL = localStorage.getItem('sc2_base_url') || '';
+    INTERVAL = Math.max(1, parseInt(localStorage.getItem('sc2_interval') || '2', 10)) * 1000;
+  } catch(e) {}
+}
+
+function saveConfig() {
+  try {
+    const u = document.getElementById('url-input').value.trim().replace(/\/$/, '');
+    const iv = Math.max(1, parseInt(document.getElementById('interval-input').value || '2', 10));
+    localStorage.setItem('sc2_base_url', u);
+    localStorage.setItem('sc2_interval', String(iv));
+  } catch(e) {}
+  loadConfig();
+  closeConfig();
+  document.getElementById('no-url-banner').style.display = BASE_URL ? 'none' : '';
+  restartPoller();
+}
+
+function openConfig() {
+  document.getElementById('url-input').value = BASE_URL;
+  document.getElementById('interval-input').value = String(INTERVAL / 1000);
+  document.getElementById('config-modal').classList.add('open');
+}
+
+function closeConfig() {
+  document.getElementById('config-modal').classList.remove('open');
+}
+
+document.getElementById('config-modal').addEventListener('click', e => {
+  if (e.target === document.getElementById('config-modal')) closeConfig();
+});
+
+// ── Token masking ────────────────────────────────────────────────────────────
+function maskSecrets(line) {
+  // mask hex 32+ chars, JWT, Bearer tokens, api_key patterns
+  return line
+    .replace(/\b[A-Fa-f0-9]{32,}\b/g, '[MASKED]')
+    .replace(/Bearer\s+\S+/gi, 'Bearer [MASKED]')
+    .replace(/(api[_-]?key\s*[:=]\s*)\S+/gi, '$1[MASKED]')
+    .replace(/(token\s*[:=]\s*)\S+/gi, '$1[MASKED]')
+    .replace(/eyJ[A-Za-z0-9_.-]{20,}/g, '[JWT_MASKED]');
+}
+
+// ── Fetch helpers ────────────────────────────────────────────────────────────
+let _fetchFail = 0;
+
+async function apiFetch(path) {
+  if (!BASE_URL) return null;
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), 4000);
+  try {
+    const r = await fetch(BASE_URL + path, { signal: ctrl.signal });
+    clearTimeout(tid);
+    if (!r.ok) return null;
+    return await r.json();
+  } catch(e) {
+    clearTimeout(tid);
+    return null;
+  }
+}
+
+// ── Status bar ───────────────────────────────────────────────────────────────
+function setStatus(state, text) {
+  const dot = document.getElementById('status-dot');
+  dot.className = '';
+  dot.classList.add(state === 'ok' ? 'ok' : state === 'err' ? 'err' : 'wait');
+  document.getElementById('status-text').textContent = text;
+  document.getElementById('status-time').textContent =
+    new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+// ── Render helpers ───────────────────────────────────────────────────────────
+function wr(wins, total) {
+  if (!total) return '—';
+  return (wins / total * 100).toFixed(1) + '%';
+}
+
+function wrColor(val) {
+  if (val === null || val === undefined || isNaN(val)) return '';
+  return val >= 50 ? 'win-color' : 'loss-color';
+}
+
+function setText(id, v) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = v ?? '—';
+}
+
+function setClass(id, cls) {
+  const el = document.getElementById(id);
+  if (el) { el.className = el.className.replace(/win-color|loss-color|neutral-color/g, '').trim(); if (cls) el.classList.add(cls); }
+}
+
+// ── Stats render ─────────────────────────────────────────────────────────────
+function renderStats(d) {
+  if (!d) return;
+
+  const owVal = d.overall_winrate ?? 0;
+  setText('overall-wr', owVal.toFixed(1) + '%');
+  setClass('overall-wr', wrColor(owVal));
+  setText('overall-rec', `${d.overall_wins ?? 0}승 ${d.overall_losses ?? 0}패 / ${d.total_games ?? 0}경기`);
+
+  // Recent 20
+  const recent = d.recent ?? [];
+  const rWins = recent.filter(g => g.result === 'Victory').length;
+  const rTotal = recent.filter(g => g.result === 'Victory' || g.result === 'Defeat').length;
+  const rWr = rTotal ? (rWins / rTotal * 100) : null;
+  setText('recent-wr', rWr !== null ? rWr.toFixed(1) + '%' : '—');
+  setClass('recent-wr', wrColor(rWr));
+  setText('recent-rec', `${rWins}승 ${rTotal - rWins}패 / 최근 ${recent.length}경기`);
+
+  // Matchups
+  for (const [key, id_prefix] of [['TvT','tvt'],['TvP','tvp'],['TvZ','tvz']]) {
+    const m = (d.matchups ?? {})[key] ?? {};
+    const mWr = m.winrate ?? 0;
+    setText(id_prefix + '-wr', mWr.toFixed(1) + '%');
+    setClass(id_prefix + '-wr', wrColor(mWr));
+    setText(id_prefix + '-rec', `${m.wins ?? 0}W ${m.losses ?? 0}L`);
+  }
+
+  // Trend chart
+  if (d.chart) renderTrendChart(d.chart);
+}
+
+// ── Live render ───────────────────────────────────────────────────────────────
+function renderLive(d) {
+  const section = document.getElementById('live-section');
+  const badge = document.getElementById('live-badge');
+  const idle = document.getElementById('live-idle');
+  const liveData = document.getElementById('live-data');
+
+  if (!d || !d.live) {
+    section.classList.add('inactive');
+    section.style.borderColor = '';
+    badge.className = 'live-badge off';
+    setText('live-time', '--:--');
+    setText('live-supply', '게임 없음');
+    idle.style.display = '';
+    liveData.style.display = 'none';
+    return;
+  }
+
+  section.classList.remove('inactive');
+  section.style.borderColor = 'var(--accent)';
+  badge.className = 'live-badge';
+  setText('live-time', d.game_time_str ?? '--:--');
+  setText('live-supply', `공급: ${d.supply_used ?? 0}/${d.supply_cap ?? 0}`);
+  idle.style.display = 'none';
+  liveData.style.display = '';
+
+  // Army bars
+  const armyTotal = d.supply_army ?? 0;
+  const armyBars = document.getElementById('army-bars');
+  armyBars.innerHTML = '';
+  for (const unit of (d.army_comp ?? [])) {
+    const pct = armyTotal > 0 ? Math.round(unit.supply / armyTotal * 100) : 0;
+    armyBars.innerHTML += `
+      <div class="bar-row">
+        <div class="bar-label"><span>${unit.label ?? unit.type ?? '?'}</span><span>${unit.count ?? 0} (${pct}%)</span></div>
+        <div class="bar-track"><div class="bar-fill army" style="width:${pct}%"></div></div>
+      </div>`;
+  }
+
+  // SCV bars
+  const scvTotal = d.supply_workers ?? 0;
+  const scvBars = document.getElementById('scv-bars');
+  scvBars.innerHTML = '';
+  for (const s of (d.scv_comp ?? [])) {
+    const pct = scvTotal > 0 ? Math.round((s.count ?? 0) / scvTotal * 100) : 0;
+    scvBars.innerHTML += `
+      <div class="bar-row">
+        <div class="bar-label"><span>${s.label ?? '?'}</span><span>${s.count ?? 0} (${pct}%)</span></div>
+        <div class="bar-track"><div class="bar-fill scv" style="width:${pct}%"></div></div>
+      </div>`;
+  }
+
+  // Resources
+  setText('res-min', `${(d.cur_minerals ?? 0).toLocaleString()} (+${d.rate_minerals ?? 0}/분)`);
+  setText('res-gas', `${(d.cur_vespene ?? 0).toLocaleString()} (+${d.rate_vespene ?? 0}/분)`);
+  const netTrade = d.net_trade ?? 0;
+  const tradeEl = document.getElementById('res-trade');
+  if (tradeEl) {
+    const killed = d.killed_total ?? 0;
+    const lost = d.lost_total ?? 0;
+    tradeEl.textContent = `${killed.toLocaleString()} / ${lost.toLocaleString()}`;
+    tradeEl.className = 'stat-v ' + (netTrade >= 0 ? 'win-color' : 'loss-color');
+  }
+  setText('res-spent', `${(d.spent_total ?? 0).toLocaleString()}`);
+}
+
+// ── Minimap render ────────────────────────────────────────────────────────────
+let minimapMeta = null;
+
+async function loadMinimapMeta() {
+  if (!minimapMeta) {
+    minimapMeta = await apiFetch('/api/minimap/meta');
+  }
+  return minimapMeta;
+}
+
+function renderMinimap(d) {
+  const canvas = document.getElementById('minimap-canvas');
+  const statusEl = document.getElementById('minimap-status');
+  if (!canvas) return;
+
+  if (!d || !d.live) {
+    statusEl.style.display = '';
+    statusEl.textContent = '게임 없음';
+    return;
+  }
+
+  statusEl.style.display = 'none';
+
+  const SIZE = 212;
+  const displaySize = canvas.offsetWidth || 300;
+  canvas.width = SIZE;
+  canvas.height = SIZE;
+
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#0a1a0a';
+  ctx.fillRect(0, 0, SIZE, SIZE);
+
+  const playRect = d.play_rect ?? [0, 0, 160, 160];
+  const [prX, prY, prW, prH] = playRect;
+
+  function toCanvas(wx, wy) {
+    const nx = (wx - prX) / (prW || 160);
+    const ny = 1 - (wy - prY) / (prH || 160);
+    return [nx * SIZE, ny * SIZE];
+  }
+
+  // Grid lines
+  ctx.strokeStyle = '#1a2a1a';
+  ctx.lineWidth = 0.5;
+  for (let i = 0; i <= 4; i++) {
+    const p = i / 4 * SIZE;
+    ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, SIZE); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(SIZE, p); ctx.stroke();
+  }
+
+  // Minerals
+  ctx.fillStyle = '#3ba3d9';
+  for (const [mx, my] of (d.minerals_pos ?? [])) {
+    const [cx, cy] = toCanvas(mx, my);
+    ctx.fillRect(cx - 1, cy - 1, 2, 2);
+  }
+
+  // Ally bases
+  ctx.strokeStyle = '#58a6ff';
+  ctx.lineWidth = 1.5;
+  for (const base of (d.ally_bases ?? [])) {
+    const [bx, by] = Array.isArray(base) ? base : [base[0], base[1]];
+    const [cx, cy] = toCanvas(bx, by);
+    ctx.strokeRect(cx - 5, cy - 5, 10, 10);
+  }
+
+  // Ally structs
+  ctx.fillStyle = '#3fb95080';
+  for (const s of (d.ally_structs ?? [])) {
+    const [sx, sy] = s;
+    const [cx, cy] = toCanvas(sx, sy);
+    ctx.fillRect(cx - 2, cy - 2, 4, 4);
+  }
+
+  // Enemy structs
+  ctx.fillStyle = '#f8514980';
+  for (const s of (d.enemy_structs ?? [])) {
+    const [sx, sy] = s;
+    const [cx, cy] = toCanvas(sx, sy);
+    ctx.fillRect(cx - 2, cy - 2, 4, 4);
+  }
+
+  // Ally units
+  ctx.fillStyle = '#3fb950';
+  for (const u of (d.ally_units ?? [])) {
+    const [ux, uy] = u;
+    const [cx, cy] = toCanvas(ux, uy);
+    ctx.fillRect(cx - 1, cy - 1, 2, 2);
+  }
+
+  // Enemy units
+  ctx.fillStyle = '#f85149';
+  for (const u of (d.enemy_units ?? [])) {
+    const [ux, uy] = u;
+    const [cx, cy] = toCanvas(ux, uy);
+    ctx.fillRect(cx - 1, cy - 1, 2, 2);
+  }
+
+  // Camera
+  if (d.camera_pos) {
+    const [camX, camY] = d.camera_pos;
+    const [cx, cy] = toCanvas(camX, camY);
+    ctx.strokeStyle = '#ffffffaa';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(cx - 8, cy - 5, 16, 10);
+  }
+
+  // Combat hotspot
+  if (d.combat_hotspot) {
+    const [hx, hy] = d.combat_hotspot;
+    const [cx, cy] = toCanvas(hx, hy);
+    ctx.strokeStyle = '#ff0000';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Legend (text overlay)
+  ctx.fillStyle = '#ffffffcc';
+  ctx.font = '9px sans-serif';
+  ctx.fillText('● 아군', 4, SIZE - 16);
+  ctx.fillStyle = '#3fb950';
+  ctx.fillRect(4, SIZE - 14, 6, 6);
+  ctx.fillStyle = '#f85149';
+  ctx.fillRect(44, SIZE - 14, 6, 6);
+  ctx.fillStyle = '#ffffffcc';
+  ctx.fillText('● 적군', 44, SIZE - 16);
+}
+
+// ── Exchange chart ─────────────────────────────────────────────────────────────
+function renderExchangeChart(games) {
+  const canvas = document.getElementById('exchange-chart');
+  if (!canvas) return;
+  const W = canvas.offsetWidth || 300;
+  const H = 90;
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#161b22';
+  ctx.fillRect(0, 0, W, H);
+
+  if (!games || games.length === 0) {
+    ctx.fillStyle = '#8b949e';
+    ctx.font = '11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('데이터 없음', W / 2, H / 2);
+    return;
+  }
+
+  const ratios = games.map(g => g.ratio).filter(r => r !== null && r !== undefined);
+  if (ratios.length === 0) return;
+
+  const maxR = Math.max(...ratios, 5);
+  const pad = { l: 28, r: 8, t: 8, b: 20 };
+  const cW = W - pad.l - pad.r;
+  const cH = H - pad.t - pad.b;
+
+  // Baseline at 1.0
+  const baseline = pad.t + cH * (1 - 1 / maxR);
+  ctx.strokeStyle = '#30363d';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([3, 3]);
+  ctx.beginPath();
+  ctx.moveTo(pad.l, baseline);
+  ctx.lineTo(W - pad.r, baseline);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.fillStyle = '#8b949e';
+  ctx.font = '9px sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText('1.0', pad.l - 2, baseline + 3);
+
+  const step = cW / Math.max(games.length - 1, 1);
+
+  // Fill area
+  ctx.beginPath();
+  ctx.moveTo(pad.l, pad.t + cH);
+  games.forEach((g, i) => {
+    if (g.ratio === null || g.ratio === undefined) return;
+    const x = pad.l + i * step;
+    const y = pad.t + cH - (g.ratio / maxR) * cH;
+    ctx.lineTo(x, y);
+  });
+  ctx.lineTo(pad.l + (games.length - 1) * step, pad.t + cH);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(88,166,255,0.15)';
+  ctx.fill();
+
+  // Line
+  ctx.beginPath();
+  let first = true;
+  games.forEach((g, i) => {
+    if (g.ratio === null || g.ratio === undefined) { first = true; return; }
+    const x = pad.l + i * step;
+    const y = pad.t + cH - (g.ratio / maxR) * cH;
+    if (first) { ctx.moveTo(x, y); first = false; }
+    else ctx.lineTo(x, y);
+  });
+  ctx.strokeStyle = '#58a6ff';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Dots
+  games.forEach((g, i) => {
+    if (g.ratio === null || g.ratio === undefined) return;
+    const x = pad.l + i * step;
+    const y = pad.t + cH - (g.ratio / maxR) * cH;
+    ctx.beginPath();
+    ctx.arc(x, y, 3, 0, Math.PI * 2);
+    ctx.fillStyle = g.result === 'Victory' ? '#3fb950' : '#f85149';
+    ctx.fill();
+  });
+}
+
+// ── Trend chart ───────────────────────────────────────────────────────────────
+function renderTrendChart(chart) {
+  const canvas = document.getElementById('trend-chart');
+  if (!canvas) return;
+  const W = canvas.offsetWidth || 300;
+  const H = 90;
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#161b22';
+  ctx.fillRect(0, 0, W, H);
+
+  const labels = chart.labels ?? [];
+  const values = chart.values ?? [];
+  if (!labels.length) return;
+
+  const pad = { l: 28, r: 8, t: 8, b: 20 };
+  const cW = W - pad.l - pad.r;
+  const cH = H - pad.t - pad.b;
+  const step = cW / Math.max(labels.length - 1, 1);
+
+  // 50% line
+  const y50 = pad.t + cH * 0.5;
+  ctx.strokeStyle = '#30363d';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([3, 3]);
+  ctx.beginPath(); ctx.moveTo(pad.l, y50); ctx.lineTo(W - pad.r, y50); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#8b949e'; ctx.font = '9px sans-serif'; ctx.textAlign = 'right';
+  ctx.fillText('50', pad.l - 2, y50 + 3);
+
+  // X labels (every ~7 days)
+  ctx.fillStyle = '#8b949e'; ctx.font = '8px sans-serif'; ctx.textAlign = 'center';
+  labels.forEach((lb, i) => {
+    if (i % 7 === 0) {
+      ctx.fillText(lb, pad.l + i * step, H - 5);
+    }
+  });
+
+  // Fill
+  const pts = [];
+  values.forEach((v, i) => { if (v !== null) pts.push({ i, v }); });
+  if (pts.length < 2) return;
+
+  ctx.beginPath();
+  ctx.moveTo(pad.l + pts[0].i * step, pad.t + cH);
+  pts.forEach(({ i, v }) => ctx.lineTo(pad.l + i * step, pad.t + cH - (v / 100) * cH));
+  ctx.lineTo(pad.l + pts[pts.length - 1].i * step, pad.t + cH);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(63,185,80,0.12)';
+  ctx.fill();
+
+  // Line
+  ctx.beginPath();
+  pts.forEach(({ i, v }, idx) => {
+    const x = pad.l + i * step;
+    const y = pad.t + cH - (v / 100) * cH;
+    idx === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  ctx.strokeStyle = '#3fb950';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+}
+
+// ── Commands render ───────────────────────────────────────────────────────────
+function renderCommands(d) {
+  const el = document.getElementById('commands-log');
+  if (!el) return;
+  if (!d || !d.lines || d.lines.length === 0) {
+    el.innerHTML = '<span style="color:var(--text2)">로그 없음</span>';
+    return;
+  }
+  el.innerHTML = d.lines.map(l =>
+    `<div class="log-line">${escHtml(maskSecrets(l))}</div>`
+  ).join('');
+  el.scrollTop = el.scrollHeight;
+}
+
+function escHtml(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+// ── History render ────────────────────────────────────────────────────────────
+function renderHistory(d) {
+  const el = document.getElementById('history-list');
+  if (!el) return;
+  const cards = d?.cards ?? [];
+  if (!cards.length) {
+    el.innerHTML = '<div class="hist-item" style="color:var(--text2)">데이터 없음</div>';
+    return;
+  }
+
+  el.innerHTML = cards.map(g => {
+    const resClass = g.result === 'Victory' ? 'V' : g.result === 'Defeat' ? 'D' : 'T';
+    const resText = g.result === 'Victory' ? '승' : g.result === 'Defeat' ? '패' : '무';
+    const ratio = g.trade_ratio ?? '-';
+    const isPos = ratio.startsWith('0') === false && ratio !== '-' && !ratio.startsWith('0.');
+    const ratioClass = ratio.includes('-') ? 'neg' : (parseFloat(ratio) > 1 ? 'pos' : '');
+    return `<div class="hist-item">
+      <span class="hist-result ${resClass}" aria-label="${resText}">${resText}</span>
+      <span class="hist-race">${g.race ?? '?'}</span>
+      <span class="hist-dur">${g.duration ?? ''}</span>
+      <span class="hist-ratio ${ratioClass}" title="교환비">${ratio}</span>
+    </div>`;
+  }).join('');
+}
+
+// ── Exchange history render ───────────────────────────────────────────────────
+let exchangeCache = null;
+
+// ── Main poll loop ────────────────────────────────────────────────────────────
+let pollTimer = null;
+let lastFetchOk = false;
+
+function restartPoller() {
+  if (pollTimer) clearTimeout(pollTimer);
+  poll();
+}
+
+async function poll() {
+  if (!BASE_URL) {
+    setStatus('err', '서버 주소 미설정 — 설정 버튼을 눌러주세요');
+    document.getElementById('no-url-banner').style.display = '';
+    schedule();
+    return;
+  }
+  document.getElementById('no-url-banner').style.display = 'none';
+
+  setStatus('wait', '데이터 가져오는 중...');
+
+  try {
+    const [stats, live, minimap, commands, history, exchange] = await Promise.all([
+      apiFetch('/api/stats'),
+      apiFetch('/api/live'),
+      apiFetch('/api/minimap'),
+      apiFetch('/api/commands'),
+      apiFetch('/api/history'),
+      apiFetch('/api/exchange'),
+    ]);
+
+    if (!stats && !live && !history) {
+      setStatus('err', '연결 실패 — API 서버에 접근할 수 없습니다');
+      lastFetchOk = false;
+    } else {
+      setStatus('ok', (live?.live ? '🔴 경기 중' : '게임 대기 중') + ` — v${stats?.version ?? '?'}`);
+      lastFetchOk = true;
+      renderStats(stats);
+      renderLive(live);
+      renderMinimap(minimap);
+      renderCommands(commands);
+      renderHistory(history);
+      if (exchange) {
+        exchangeCache = exchange;
+        renderExchangeChart(exchange.games ?? []);
+      }
+    }
+  } catch(e) {
+    setStatus('err', '오류: ' + e.message);
+    lastFetchOk = false;
+  }
+
+  schedule();
+}
+
+function schedule() {
+  const hidden = document.visibilityState === 'hidden';
+  const delay = hidden ? Math.max(INTERVAL, 10000) : INTERVAL;
+  pollTimer = setTimeout(poll, delay);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') restartPoller();
+});
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+loadConfig();
+if (!BASE_URL) {
+  document.getElementById('no-url-banner').style.display = '';
+  setStatus('err', '서버 주소 미설정');
+} else {
+  poll();
+}
+</script>
+</body>
+</html>
