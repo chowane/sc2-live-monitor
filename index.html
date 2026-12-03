@@ -137,12 +137,35 @@ canvas.chart { width: 100%; border-radius: 4px; }
 .hist-ratio.pos { color: var(--win); }
 .hist-ratio.neg { color: var(--loss); }
 
+/* Current game banner */
+#game-banner { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: var(--gap); font-size: 13px; }
+#game-banner.live { border-color: var(--accent); }
+#game-banner.err { border-color: var(--loss); }
+.gbanner-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--text2); flex-shrink: 0; margin-top: 3px; }
+.gbanner-dot.live { background: var(--accent); animation: pulse 1.5s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .gbanner-dot.live { animation: none; } }
+.gbanner-dot.err { background: var(--loss); }
+#gbanner-text { line-height: 1.5; word-break: break-word; }
+
 /* Error state */
 .error-banner { background: var(--bg2); border: 1px solid var(--loss); border-radius: var(--radius); padding: 12px; text-align: center; color: var(--text2); font-size: 12px; }
+
+/* Comp section */
+#comp-section { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; margin-bottom: var(--gap); }
+.donut-row { display: flex; gap: 8px; justify-content: space-around; margin-bottom: 8px; }
+.donut-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; }
+.donut-label { font-size: 10px; color: var(--text2); text-align: center; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%; }
+.donut-svg { width: 100%; max-width: 120px; height: auto; }
+.donut-legend { width: 100%; margin-top: 4px; }
+.legend-item { display: flex; align-items: center; gap: 4px; font-size: 10px; color: var(--text2); line-height: 1.6; }
+.legend-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.pop-bar-row { margin: 4px 0 8px; }
 
 @media (max-width: 360px) {
   .cards { grid-template-columns: 1fr 1fr; }
   .card-value { font-size: 18px; }
+  .donut-label { font-size: 9px; }
+  .legend-item { font-size: 9px; }
 }
 </style>
 </head>
@@ -167,6 +190,12 @@ canvas.chart { width: 100%; border-radius: 4px; }
         <button class="btn" onclick="saveConfig()">저장</button>
       </div>
     </div>
+  </div>
+
+  <!-- Current game banner -->
+  <div id="game-banner">
+    <div class="gbanner-dot" id="gbanner-dot"></div>
+    <div id="gbanner-text">게임 대기 중</div>
   </div>
 
   <!-- Status bar -->
@@ -220,6 +249,30 @@ canvas.chart { width: 100%; border-radius: 4px; }
         <div class="matchup-wr" id="tvz-wr">—</div>
         <div class="matchup-rec" id="tvz-rec">—</div>
       </div>
+    </div>
+  </div>
+
+  <!-- Comp section -->
+  <div id="comp-section" class="section">
+    <div class="section-title">병력·인구 구성</div>
+    <div id="comp-idle" style="color:var(--text2);font-size:12px;text-align:center;padding:16px 0;">게임 대기 중</div>
+    <div id="comp-data" style="display:none">
+      <div class="donut-row">
+        <div class="donut-wrap">
+          <div class="donut-label">현재 병력 종류별 구성비</div>
+          <svg id="army-donut" class="donut-svg" viewBox="0 0 120 120"></svg>
+          <div id="army-legend" class="donut-legend"></div>
+        </div>
+        <div class="donut-wrap">
+          <div class="donut-label">SCV 구성비</div>
+          <svg id="scv-donut" class="donut-svg" viewBox="0 0 120 120"></svg>
+          <div id="scv-legend" class="donut-legend"></div>
+        </div>
+      </div>
+      <div class="section-title" style="margin-top:4px">실시간 총 인구 점유율 (최대 200)</div>
+      <div id="pop-bar-wrap" class="pop-bar-row"></div>
+      <div class="section-title" style="margin-top:4px">보유 자원 · 채취가능 잔여</div>
+      <div id="res-bars-wrap"></div>
     </div>
   </div>
 
@@ -712,6 +765,190 @@ function renderExchangeChart(games) {
   });
 }
 
+// ── Current game banner ───────────────────────────────────────────────────────
+// Game number when live: stats.total_games + 1 (total_games counts completed games).
+// Matchup and strategy style are not available in /api/live or /api/stats for the
+// current in-progress game — displayed as '정보 없음'.
+function renderGameBanner(stats, live, connectionOk) {
+  const banner = document.getElementById('game-banner');
+  const dot = document.getElementById('gbanner-dot');
+  const text = document.getElementById('gbanner-text');
+  if (!banner || !dot || !text) return;
+
+  if (!connectionOk) {
+    banner.className = 'err';
+    dot.className = 'gbanner-dot err';
+    text.textContent = '연결 안 됨';
+    return;
+  }
+
+  if (live && live.live) {
+    const gameNo = (stats && stats.total_games != null) ? stats.total_games + 1 : '?';
+    banner.className = 'live';
+    dot.className = 'gbanner-dot live';
+    text.innerHTML = `게임 #${gameNo} [매치업·구도: 정보 없음] 실행 중...`;
+  } else {
+    banner.className = '';
+    dot.className = 'gbanner-dot';
+    text.textContent = '게임 대기 중';
+  }
+}
+
+// ── Comp (donut charts + population + resource bars) ─────────────────────────
+const DONUT_COLORS = ['#58a6ff','#3fb950','#d29922','#f85149','#bc8cff','#39d353','#e3b341','#79c0ff'];
+
+function largestRemainder(values) {
+  if (!values.length) return [];
+  const total = values.reduce((a, b) => a + b, 0);
+  if (!total) return values.map(() => 0);
+  const floats = values.map(v => (v / total) * 100);
+  const floors = floats.map(Math.floor);
+  let deficit = 100 - floors.reduce((a, b) => a + b, 0);
+  const order = floats.map((f, i) => [f - Math.floor(f), i]).sort((a, b) => b[0] - a[0]);
+  for (let k = 0; k < deficit; k++) floors[order[k][1]]++;
+  return floors;
+}
+
+function arcPath(cx, cy, r, startDeg, endDeg) {
+  const s = (startDeg - 90) * Math.PI / 180;
+  const e = (endDeg - 90) * Math.PI / 180;
+  const large = (endDeg - startDeg) > 180 ? 1 : 0;
+  const x1 = cx + r * Math.cos(s), y1 = cy + r * Math.sin(s);
+  const x2 = cx + r * Math.cos(e), y2 = cy + r * Math.sin(e);
+  return `M ${x1} ${y1} A ${r} ${r} 0 ${large} 1 ${x2} ${y2}`;
+}
+
+function escSvg(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function drawDonut(svgId, segments, centerLines) {
+  const svg = document.getElementById(svgId);
+  if (!svg) return;
+  const cx = 60, cy = 60, R = 50;
+  let html = '';
+  if (!segments.length) {
+    html += `<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="var(--border)" stroke-width="18"/>`;
+  } else {
+    let deg = 0;
+    segments.forEach(({ pct, color }) => {
+      if (pct <= 0) return;
+      const sweep = pct * 3.6;
+      if (pct === 100) {
+        html += `<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="${color}" stroke-width="18"/>`;
+      } else {
+        html += `<path d="${arcPath(cx, cy, R, deg, deg + sweep)}" fill="none" stroke="${color}" stroke-width="18" stroke-linecap="butt"/>`;
+      }
+      deg += sweep;
+    });
+  }
+  html += `<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="var(--bg2)" stroke-width="2"/>`;
+  centerLines.forEach((line, i) => {
+    const y = cy + (i - (centerLines.length - 1) / 2) * 14;
+    const sz = i === 0 ? '11' : '9';
+    const fw = i === 0 ? '700' : '400';
+    html += `<text x="${cx}" y="${y}" text-anchor="middle" dominant-baseline="middle" fill="var(--text)" font-size="${sz}" font-family="sans-serif" font-weight="${fw}">${escSvg(line)}</text>`;
+  });
+  svg.innerHTML = html;
+}
+
+function renderComp(live) {
+  const compData = document.getElementById('comp-data');
+  const compIdle = document.getElementById('comp-idle');
+  if (!live || !live.live) {
+    if (compIdle) compIdle.style.display = '';
+    if (compData) compData.style.display = 'none';
+    return;
+  }
+  if (compIdle) compIdle.style.display = 'none';
+  if (compData) compData.style.display = '';
+
+  // Army donut — supply-weighted
+  const armyRaw = Array.isArray(live.army_comp) ? live.army_comp : [];
+  const armyPcts = largestRemainder(armyRaw.map(u => u.supply ?? 0));
+  const armyCount = armyRaw.reduce((s, u) => s + (u.count ?? 0), 0);
+  const armySupply = live.supply_army ?? 0;
+  const armySegs = armyRaw.map((u, i) => ({ pct: armyPcts[i], color: DONUT_COLORS[i % DONUT_COLORS.length], label: u.label ?? '?', count: u.count ?? 0 }));
+  drawDonut('army-donut', armySegs, armyCount ? [`${armyCount}기`, `인구 ${armySupply}`] : ['병력 없음']);
+  const armyLegEl = document.getElementById('army-legend');
+  if (armyLegEl) {
+    armyLegEl.innerHTML = armySegs.length
+      ? armySegs.map(s => `<div class="legend-item"><span class="legend-dot" style="background:${s.color}"></span><span>${escHtml(s.label)} ${s.count}기 ${s.pct}%</span></div>`).join('')
+      : '<div class="legend-item" style="color:var(--text2)">병력 없음</div>';
+  }
+
+  // SCV donut — count-weighted
+  const scvRaw = Array.isArray(live.scv_comp) ? live.scv_comp : [];
+  const scvPcts = largestRemainder(scvRaw.map(u => u.count ?? 0));
+  const scvTotal = scvRaw.reduce((s, u) => s + (u.count ?? 0), 0);
+  const supplyWorkers = live.supply_workers ?? 0;
+  const supplyCap = live.supply_cap ?? 200;
+  const scvPopPct = supplyCap ? Math.round(supplyWorkers / supplyCap * 100) : 0;
+  const scvSegs = scvRaw.map((u, i) => ({ pct: scvPcts[i], color: DONUT_COLORS[(i + 3) % DONUT_COLORS.length], label: u.label ?? '?', count: u.count ?? 0 }));
+  drawDonut('scv-donut', scvSegs, [`SCV ${scvTotal}`, `인구 ${scvPopPct}%`]);
+  const scvLegEl = document.getElementById('scv-legend');
+  if (scvLegEl) {
+    scvLegEl.innerHTML = scvSegs.length
+      ? scvSegs.map(s => `<div class="legend-item"><span class="legend-dot" style="background:${s.color}"></span><span>${escHtml(s.label)} ${s.count}기 ${s.pct}%</span></div>`).join('')
+      : '<div class="legend-item" style="color:var(--text2)">데이터 없음</div>';
+  }
+
+  // Population bar
+  const popWrap = document.getElementById('pop-bar-wrap');
+  if (popWrap) {
+    const cap = live.supply_cap ?? 200;
+    const workers = live.supply_workers ?? 0;
+    const army = live.supply_army ?? 0;
+    const used = live.supply_used ?? (workers + army);
+    const spare = Math.max(0, cap - used);
+    const wPct = cap ? (workers / cap * 100).toFixed(1) : 0;
+    const aPct = cap ? (army / cap * 100).toFixed(1) : 0;
+    const sPct = cap ? (spare / cap * 100).toFixed(1) : 0;
+    popWrap.innerHTML = `
+      <div class="bar-label"><span>노동력 ${workers} · 병력 ${army} · 여유 ${spare} · 상한 ${cap}</span></div>
+      <div class="bar-track" style="height:12px"><div style="display:flex;height:100%">
+        <div style="width:${wPct}%;background:var(--yellow);border-radius:4px 0 0 4px;min-width:${workers?'2px':'0'}"></div>
+        <div style="width:${aPct}%;background:var(--loss);min-width:${army?'2px':'0'}"></div>
+        <div style="width:${sPct}%;background:var(--border);border-radius:0 4px 4px 0"></div>
+      </div></div>
+      <div class="bar-label" style="margin-top:3px">
+        <span style="color:var(--yellow)">■ 노동력</span>
+        <span style="color:var(--loss)">■ 병력</span>
+        <span style="color:var(--text2)">■ 여유</span>
+      </div>`;
+  }
+
+  // Resource bars
+  const resWrap = document.getElementById('res-bars-wrap');
+  if (resWrap) {
+    const curMin = live.cur_minerals ?? 0;
+    const curGas = live.cur_vespene ?? 0;
+    const harv = Array.isArray(live.base_harvestable_res) ? live.base_harvestable_res : [];
+    const harvMin = harv.reduce((s, b) => s + (b[1] ?? 0), 0);
+    const harvGas = harv.reduce((s, b) => s + (b[2] ?? 0), 0);
+    const minTotal = curMin + harvMin;
+    const gasTotal = curGas + harvGas;
+    const minHeldPct = minTotal ? (curMin / minTotal * 100).toFixed(1) : 0;
+    const gasHeldPct = gasTotal ? (curGas / gasTotal * 100).toFixed(1) : 0;
+    function fmtRes(n) { return n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n); }
+    resWrap.innerHTML = `
+      <div class="bar-row">
+        <div class="bar-label"><span>미네랄 보유 ${fmtRes(curMin)}</span><span>채취가능 ${fmtRes(harvMin)}</span></div>
+        <div class="bar-track"><div style="display:flex;height:100%">
+          <div style="width:${minHeldPct}%;background:var(--accent);border-radius:4px 0 0 4px;min-width:${curMin?'2px':'0'}"></div>
+          <div style="width:${100 - Number(minHeldPct)}%;background:var(--bg3);border-radius:0 4px 4px 0"></div>
+        </div></div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-label"><span>가스 보유 ${fmtRes(curGas)}</span><span>채취가능 ${fmtRes(harvGas)}</span></div>
+        <div class="bar-track"><div style="display:flex;height:100%">
+          <div style="width:${gasHeldPct}%;background:var(--win);border-radius:4px 0 0 4px;min-width:${curGas?'2px':'0'}"></div>
+          <div style="width:${100 - Number(gasHeldPct)}%;background:var(--bg3);border-radius:0 4px 4px 0"></div>
+        </div></div>
+      </div>`;
+  }
+}
+
 // ── Trend chart ───────────────────────────────────────────────────────────────
 function renderTrendChart(chart) {
   const canvas = document.getElementById('trend-chart');
@@ -855,11 +1092,14 @@ async function poll() {
 
     if (!stats && !live && !history) {
       setStatus('err', '연결 실패 — API 서버에 접근할 수 없습니다');
+      renderGameBanner(null, null, false);
       lastFetchOk = false;
     } else {
       setStatus('ok', (live?.live ? '🔴 경기 중' : '게임 대기 중') + ` — v${stats?.version ?? '?'}`);
       lastFetchOk = true;
+      renderGameBanner(stats, live, true);
       renderStats(stats);
+      renderComp(live);
       renderLive(live);
       renderMinimap(minimap);
       renderCommands(commands);
