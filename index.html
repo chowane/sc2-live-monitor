@@ -895,59 +895,85 @@ function renderComp(live) {
       : '<div class="legend-item" style="color:var(--text2)">데이터 없음</div>';
   }
 
-  // Population bar
+  // Population bar (0-200 scale, supply cap marker)
   const popWrap = document.getElementById('pop-bar-wrap');
   if (popWrap) {
-    const cap = live.supply_cap ?? 200;
+    const CAP_MAX = 200;
+    const supplyCap = live.supply_cap ?? 200;
     const workers = live.supply_workers ?? 0;
     const army = live.supply_army ?? 0;
     const used = live.supply_used ?? (workers + army);
-    const spare = Math.max(0, cap - used);
-    const wPct = cap ? (workers / cap * 100).toFixed(1) : 0;
-    const aPct = cap ? (army / cap * 100).toFixed(1) : 0;
-    const sPct = cap ? (spare / cap * 100).toFixed(1) : 0;
+    const spare = Math.max(0, supplyCap - used);
+    const beyond = Math.max(0, CAP_MAX - supplyCap);
+    const p = n => (n / CAP_MAX * 100).toFixed(2);
+    const pDisp = n => (n / CAP_MAX * 100).toFixed(1);
     popWrap.innerHTML = `
-      <div class="bar-label"><span>노동력 ${workers} · 병력 ${army} · 여유 ${spare} · 상한 ${cap}</span></div>
-      <div class="bar-track" style="height:12px"><div style="display:flex;height:100%">
-        <div style="width:${wPct}%;background:var(--yellow);border-radius:4px 0 0 4px;min-width:${workers?'2px':'0'}"></div>
-        <div style="width:${aPct}%;background:var(--loss);min-width:${army?'2px':'0'}"></div>
-        <div style="width:${sPct}%;background:var(--border);border-radius:0 4px 4px 0"></div>
-      </div></div>
-      <div class="bar-label" style="margin-top:3px">
-        <span style="color:var(--yellow)">■ 노동력</span>
-        <span style="color:var(--loss)">■ 병력</span>
-        <span style="color:var(--text2)">■ 여유</span>
+      <div style="font-size:11px;color:var(--text);font-weight:600;margin-bottom:1px">사용 인구 ${used} (${pDisp(used)}%)</div>
+      <div style="font-size:10px;color:var(--text2);margin-bottom:6px;line-height:1.5;word-break:break-word">[생산(노동력): ${workers} (${pDisp(workers)}%) | 병력(적색): ${army} (${pDisp(army)}%) | 보급상한: ${supplyCap} | 여유: ${spare}]</div>
+      <div style="position:relative;height:16px;border-radius:4px;overflow:visible;margin-bottom:16px">
+        <div style="position:absolute;inset:0;border-radius:4px;overflow:hidden;display:flex;background:var(--bg3)">
+          <div style="width:${p(workers)}%;background:var(--yellow);min-width:${workers?'2px':'0'}"></div>
+          <div style="width:${p(army)}%;background:#f4849e;min-width:${army?'2px':'0'}"></div>
+          <div style="width:${p(spare)}%;background:var(--border)"></div>
+          <div style="width:${p(beyond)}%;background:var(--bg)"></div>
+        </div>
+        <div style="position:absolute;top:-4px;bottom:-4px;left:${p(supplyCap)}%;width:2px;transform:translateX(-50%);background:var(--text);border-radius:1px;pointer-events:none">
+          <div style="position:absolute;bottom:-13px;left:50%;transform:translateX(-50%);font-size:9px;color:var(--text);white-space:nowrap">${supplyCap}</div>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:9px;color:var(--text2);margin-bottom:4px">
+        <span>0</span><span>50</span><span>100</span><span>150</span><span>200</span>
+      </div>
+      <div style="display:flex;align-items:center;flex-wrap:wrap;gap:3px 8px;font-size:10px;color:var(--text2)">
+        <span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:var(--yellow)"></span><span>생산 ${workers}</span>
+        <span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#f4849e"></span><span>병력 ${army}</span>
+        <span>보급상한 ${supplyCap} | 여유 ${spare}</span>
       </div>`;
   }
 
-  // Resource bars
+  // Resource + harvestable bars (100K baseline)
   const resWrap = document.getElementById('res-bars-wrap');
   if (resWrap) {
+    const RES_MAX = 100000;
     const curMin = live.cur_minerals ?? 0;
     const curGas = live.cur_vespene ?? 0;
+    const totalHeld = curMin + curGas;
+    const heldPct = Math.min(totalHeld / RES_MAX * 100, 100).toFixed(2);
+    const fmtK = n => n >= 10000 ? (n/1000).toFixed(0)+'K' : n >= 1000 ? (n/1000).toFixed(1)+'K' : String(n);
+    const scaleRow = `<div style="display:flex;justify-content:space-between;font-size:9px;color:var(--text2);margin-bottom:2px"><span>0</span><span>20K</span><span>40K</span><span>60K</span><span>80K</span><span>100K</span></div>`;
+
     const harv = Array.isArray(live.base_harvestable_res) ? live.base_harvestable_res : [];
-    const harvMin = harv.reduce((s, b) => s + (b[1] ?? 0), 0);
-    const harvGas = harv.reduce((s, b) => s + (b[2] ?? 0), 0);
-    const minTotal = curMin + harvMin;
-    const gasTotal = curGas + harvGas;
-    const minHeldPct = minTotal ? (curMin / minTotal * 100).toFixed(1) : 0;
-    const gasHeldPct = gasTotal ? (curGas / gasTotal * 100).toFixed(1) : 0;
-    function fmtRes(n) { return n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n); }
+    const BASE_COLORS = ['#e8923a','#d4a84b','#c0b855','#8dcc5a','#5ec47a','#4ab8a4','#4a9fb8'];
+    const totalHarv = harv.reduce((s, b) => s + (b[3] ?? ((b[1]??0)+(b[2]??0))), 0);
+    const leftover = Math.max(0, RES_MAX - totalHarv);
+
+    const harvSegs = harv.map((b, i) => {
+      const bTotal = b[3] ?? ((b[1]??0)+(b[2]??0));
+      const pct = (bTotal / RES_MAX * 100).toFixed(2);
+      const color = BASE_COLORS[i % BASE_COLORS.length];
+      const lbl = bTotal >= 7000 ? fmtK(bTotal) : '';
+      return `<div style="width:${pct}%;background:${color};min-width:${bTotal?'2px':'0'};display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:8px;font-weight:700;color:rgba(0,0,0,0.65)">${lbl}</div>`;
+    }).join('') + `<div style="flex:1;min-width:0;background:var(--bg3)"></div>`;
+
+    const harvLegend = harv.map((b, i) => {
+      const bMin = b[1] ?? 0;
+      const bGas = b[2] ?? 0;
+      const color = BASE_COLORS[i % BASE_COLORS.length];
+      return `<span style="display:flex;align-items:center;gap:3px;font-size:10px;color:var(--text2)"><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${color};flex-shrink:0"></span>기지${i+1} M${fmtK(bMin)}·G${fmtK(bGas)}</span>`;
+    }).join('');
+
     resWrap.innerHTML = `
-      <div class="bar-row">
-        <div class="bar-label"><span>미네랄 보유 ${fmtRes(curMin)}</span><span>채취가능 ${fmtRes(harvMin)}</span></div>
-        <div class="bar-track"><div style="display:flex;height:100%">
-          <div style="width:${minHeldPct}%;background:var(--accent);border-radius:4px 0 0 4px;min-width:${curMin?'2px':'0'}"></div>
-          <div style="width:${100 - Number(minHeldPct)}%;background:var(--bg3);border-radius:0 4px 4px 0"></div>
-        </div></div>
+      <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text2);margin-top:2px"><span>보유 자원</span><span>/ 100K</span></div>
+      <div style="height:12px;border-radius:4px;overflow:hidden;background:var(--bg3);margin:3px 0 2px;display:flex">
+        <div style="width:${heldPct}%;background:var(--accent);border-radius:4px 0 0 4px;min-width:${totalHeld?'2px':'0'}"></div>
       </div>
-      <div class="bar-row">
-        <div class="bar-label"><span>가스 보유 ${fmtRes(curGas)}</span><span>채취가능 ${fmtRes(harvGas)}</span></div>
-        <div class="bar-track"><div style="display:flex;height:100%">
-          <div style="width:${gasHeldPct}%;background:var(--win);border-radius:4px 0 0 4px;min-width:${curGas?'2px':'0'}"></div>
-          <div style="width:${100 - Number(gasHeldPct)}%;background:var(--bg3);border-radius:0 4px 4px 0"></div>
-        </div></div>
-      </div>`;
+      ${scaleRow}
+      <div style="text-align:center;font-size:11px;color:var(--text2);margin-bottom:8px">보유 ${totalHeld} / 100K (M ${curMin} · G ${curGas})</div>
+      <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text2)"><span>채취가능 잔여 (기지별)</span><span>/ 100K</span></div>
+      <div style="height:14px;border-radius:4px;overflow:hidden;background:var(--bg3);margin:3px 0 2px;display:flex">${harvSegs}</div>
+      ${scaleRow}
+      <div style="text-align:center;font-size:11px;color:var(--text2);margin-bottom:4px">채취가능 ${fmtK(totalHarv)} / 100K (잔여 ${fmtK(leftover)})</div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px 8px">${harvLegend}</div>`;
   }
 }
 
