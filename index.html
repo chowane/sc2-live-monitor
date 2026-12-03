@@ -784,9 +784,11 @@ function renderGameBanner(stats, live, connectionOk) {
 
   if (live && live.live) {
     const gameNo = (stats && stats.total_games != null) ? stats.total_games + 1 : '?';
+    const matchup = live.matchup || null;
+    const tag = matchup ? `[${matchup}]` : '[매치업: 정보 없음]';
     banner.className = 'live';
     dot.className = 'gbanner-dot live';
-    text.innerHTML = `게임 #${gameNo} [매치업·구도: 정보 없음] 실행 중...`;
+    text.textContent = `게임 #${gameNo} ${tag} 실행 중...`;
   } else {
     banner.className = '';
     dot.className = 'gbanner-dot';
